@@ -98,11 +98,25 @@ export const wecomPlugin: ChannelPlugin<ResolvedWeComAccount> = {
     // 列出所有账户 ID（最小实现只支持默认账户）
     listAccountIds: () => [DEFAULT_ACCOUNT_ID],
 
-    // 解析账户配置
-    resolveAccount: (cfg) => resolveWeComAccount(cfg),
+    // 解析账户配置（支持多账号）
+    resolveAccount: (cfg, accountId) => {
+      const accounts = resolveWeComAccounts(cfg);
+      if (accountId) {
+        const account = accounts.find(acc => acc.accountId === accountId);
+        if (account) return account;
+      }
+      return resolveWeComAccount(cfg);
+    },
 
     // 获取默认账户 ID
-    defaultAccountId: () => DEFAULT_ACCOUNT_ID,
+    defaultAccountId: (cfg) => {
+      const wecomConfig = (cfg.channels?.[CHANNEL_ID] ?? {}) as WeComConfig;
+      if (wecomConfig.defaultAccount) {
+        return wecomConfig.defaultAccount;
+      }
+      const accounts = resolveWeComAccounts(cfg);
+      return accounts.length > 0 ? accounts[0].accountId : DEFAULT_ACCOUNT_ID;
+    },
 
     // 设置账户启用状态
     setAccountEnabled: ({cfg, enabled}) => {

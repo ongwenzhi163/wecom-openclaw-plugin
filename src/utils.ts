@@ -19,13 +19,40 @@ export interface WeComGroupConfig {
 }
 
 /**
+ * 企业微信单个账号配置
+ */
+export interface WeComAccountConfig {
+  /** 账号 ID */
+  id: string;
+  /** 账号标签 */
+  label?: string;
+  /** Bot ID */
+  botId: string;
+  /** Secret */
+  secret: string;
+  /** 是否启用 */
+  enabled?: boolean;
+  /** WebSocket URL（可选，默认使用全局配置） */
+  websocketUrl?: string;
+  /** 是否发送"思考中"消息 */
+  sendThinkingMessage?: boolean;
+}
+
+/**
  * 企业微信配置类型
  */
 export interface WeComConfig {
   enabled?: boolean;
   websocketUrl?: string;
+  
+  // 单账号配置（向后兼容）
   botId?: string;
   secret?: string;
+  
+  // 多账号配置（新增）
+  accounts?: WeComAccountConfig[];
+  defaultAccount?: string;
+  
   name?: string;
   allowFrom?: Array<string | number>;
   dmPolicy?: "open" | "allowlist" | "pairing" | "disabled";
@@ -56,21 +83,69 @@ export interface ResolvedWeComAccount {
 }
 
 /**
- * 解析企业微信账户配置
+ * 解析所有企业微信账户配置（支持多账号）
+ */
+export function resolveWeComAccounts(cfg: OpenClawConfig): ResolvedWeComAccount[] {
+  const wecomConfig = (cfg.channels?.[CHANNEL_ID] ?? {}) as WeComConfig;
+  const globalWebsocketUrl = wecomConfig.websocketUrl || DefaultWsUrl;
+  const globalSendThinking = wecomConfig.sendThinkingMessage ?? true;
+
+  // 向后兼容：如果配置了 botId 和 secret，使用单账号模式
+  if (wecomConfig.botId && wecomConfig.secret) {
+    return [{
+      accountId: DEFAULT_ACCOUNT_ID,
+      name: wecomConfig.name ?? "企业微信",
+      enabled: wecomConfig.enabled ?? true,
+      websocketUrl: globalWebsocketUrl,
+      botId: wecomConfig.botId,
+      secret: wecomConfig.secret,
+      sendThinkingMessage: globalSendThinking,
+      config: wecomConfig,
+    }];
+  }
+
+  // 多账号模式
+  if (wecomConfig.accounts && Array.isArray(wecomConfig.accounts)) {
+    return wecomConfig.accounts
+      .filter(acc => acc.enabled !== false)
+      .map(acc => ({
+        accountId: acc.id,
+        name: acc.label || acc.id,
+        enabled: acc.enabled ?? true,
+        websocketUrl: acc.websocketUrl || globalWebsocketUrl,
+        botId: acc.botId,
+        secret: acc.secret,
+        sendThinkingMessage: acc.sendThinkingMessage ?? globalSendThinking,
+        config: wecomConfig,
+      }));
+  }
+
+  return [];
+}
+
+/**
+ * 解析企业微信账户配置（单账号，向后兼容）
  */
 export function resolveWeComAccount(cfg: OpenClawConfig): ResolvedWeComAccount {
+  const accounts = resolveWeComAccounts(cfg);
+  if (accounts.length === 0) {
+    const wecomConfig = (cfg.channels?.[CHANNEL_ID] ?? {}) as WeComConfig;
+    return {
+      accountId: DEFAULT_ACCOUNT_ID,
+      name: wecomConfig.name ?? "企业微信",
+      enabled: wecomConfig.enabled ?? false,
+      websocketUrl: wecomConfig.websocketUrl || DefaultWsUrl,
+      botId: wecomConfig.botId ?? "",
+      secret: wecomConfig.secret ?? "",
+      sendThinkingMessage: wecomConfig.sendThinkingMessage ?? true,
+      config: wecomConfig,
+    };
+  }
+  
+  // 返回默认账号或第一个账号
   const wecomConfig = (cfg.channels?.[CHANNEL_ID] ?? {}) as WeComConfig;
-
-  return {
-    accountId: DEFAULT_ACCOUNT_ID,
-    name: wecomConfig.name ?? "企业微信",
-    enabled: wecomConfig.enabled ?? false,
-    websocketUrl: wecomConfig.websocketUrl || DefaultWsUrl,
-    botId: wecomConfig.botId ?? "",
-    secret: wecomConfig.secret ?? "",
-    sendThinkingMessage: wecomConfig.sendThinkingMessage ?? true,
-    config: wecomConfig,
-  };
+  const defaultAccountId = wecomConfig.defaultAccount || accounts[0].accountId;
+  return accounts.find(acc => acc.accountId === defaultAccountId) || accounts[0];
 }
 
 /**
@@ -99,7 +174,7 @@ export function setWeComAccount(
       : {}),
   };
 
-return {
+  return {
     ...cfg,
     channels: {
       ...cfg.channels,
